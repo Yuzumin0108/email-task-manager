@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}カレンダー - Email Task Manager{% endblock %}
+
+{% block content %}
+<h1 class="page-title">スケジュール管理</h1>
+
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<div style="display:flex;gap:8px;margin-bottom:1.5rem;">
+  <a href="/calendar?days=7" class="btn {% if days == 7 %}btn-primary{% else %}btn-ghost{% endif %} btn-sm">7日間</a>
+  <a href="/calendar?days=14" class="btn {% if days == 14 %}btn-primary{% else %}btn-ghost{% endif %} btn-sm">14日間</a>
+  <a href="/calendar?days=30" class="btn {% if days == 30 %}btn-primary{% else %}btn-ghost{% endif %} btn-sm">30日間</a>
+  <a href="/calendar?days=90" class="btn {% if days == 90 %}btn-primary{% else %}btn-ghost{% endif %} btn-sm">90日間</a>
+</div>
+
+<div class="card">
+  <h2>今後{{ days }}日間のイベント ({{ events|length }}件)</h2>
+  {% if events %}
+  <ul class="event-list">
+    {% for event in events %}
+    <li class="event-item">
+      <div class="event-date">
+        {{ (event.start or "")[:10] }}
+        {% if event.start and "T" in event.start %}
+        <div style="font-weight:normal;">{{ event.start[11:16] }}</div>
+        {% endif %}
+      </div>
+      <div>
+        <div class="event-title">{{ event.title }}</div>
+        {% if event.description %}<div class="event-desc">{{ event.description[:120] }}</div>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p style="color:var(--gray-600);font-size:.9rem;">
+    この期間にイベントはありません。
+    {% if not error %}<a href="/tasks">タスクにカレンダー追加</a>するか、<a href="/emails">メールを分析</a>してください。{% endif %}
+  </p>
+  {% endif %}
+</div>
+
+<div class="alert alert-info" style="margin-top:1rem;">
+  <strong>ヒント:</strong> タスクに期限を設定して「カレンダーに追加」ボタンを押すと、Googleカレンダーに自動登録されます。
+  メールスレッドを分析すると、Next StepsからタスクとともにGoogleカレンダーへの一括追加が可能になります。
+</div>
+{% endblock %}

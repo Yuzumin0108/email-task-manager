@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}{{ thread.subject }} - Email Task Manager{% endblock %}
+
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.5rem;">
+  <div>
+    <a href="/emails" style="color:var(--primary);font-size:.85rem;">&larr; メール一覧</a>
+    <h1 class="page-title" style="margin-top:.5rem; margin-bottom:0;">{{ thread.subject or "(件名なし)" }}</h1>
+    <div style="font-size:.85rem; color:var(--gray-600); margin-top:4px;">
+      {{ thread.message_count }}件のメッセージ
+      {% if thread.last_message_date %} &middot; 最終: {{ thread.last_message_date.strftime("%Y/%m/%d %H:%M") }}{% endif %}
+      {% if thread.analyzed_at %} &middot; 分析: {{ thread.analyzed_at.strftime("%Y/%m/%d %H:%M") }}{% endif %}
+    </div>
+  </div>
+  <form method="post" action="/emails/{{ thread.gmail_thread_id }}/analyze">
+    <button type="submit" class="btn btn-primary">再分析</button>
+  </form>
+</div>
+
+<!-- Participants -->
+{% if participants %}
+<div class="card" style="padding:1rem 1.5rem;">
+  <strong style="font-size:.85rem; color:var(--gray-600);">参加者:</strong>
+  {% for p in participants %}
+  <span class="badge badge-new" style="margin:2px;">{{ p }}</span>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="two-col">
+  <!-- Summary -->
+  <div class="card">
+    <div class="detail-section">
+      <h3>要約</h3>
+      <p>{{ thread.summary or "（要約なし）" }}</p>
+    </div>
+    <div class="detail-section">
+      <h3>議題・テーマ</h3>
+      <p>{{ thread.agenda or "（議題なし）" }}</p>
+    </div>
+    <div class="detail-section">
+      <h3>結論・合意事項</h3>
+      <p>{{ thread.conclusions or "（結論なし）" }}</p>
+    </div>
+  </div>
+
+  <!-- Next Steps -->
+  <div class="card">
+    <h2>Next Steps / アクションアイテム</h2>
+    {% if next_steps %}
+    <ul class="step-list">
+      {% for step in next_steps %}
+      <li>
+        <div class="step-index">{{ loop.index }}</div>
+        <div class="step-body">
+          <div style="font-weight:500;">{{ step.task }}</div>
+          <div class="step-meta">
+            {% if step.assignee %}<span>&#128100; {{ step.assignee }}</span>{% endif %}
+            {% if step.due_date %}<span style="margin-left:8px;">&#128197; {{ step.due_date }}</span>{% endif %}
+            {% if step.priority %}
+            <span class="badge badge-{{ step.priority }}" style="margin-left:8px;">{{ step.priority }}</span>
+            {% endif %}
+          </div>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p style="color:var(--gray-600);font-size:.9rem;">Next Stepsが検出されませんでした。</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Tasks created from this thread -->
+{% if thread.tasks %}
+<div class="card">
+  <h2>このスレッドから生成されたタスク ({{ thread.tasks|length }}件)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>タスク</th>
+          <th>担当者</th>
+          <th>期限</th>
+          <th>優先度</th>
+          <th>ステータス</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for task in thread.tasks %}
+        <tr>
+          <td>{{ task.title }}</td>
+          <td>{{ task.assignee or "未設定" }}</td>
+          <td>{{ task.due_date.strftime("%Y/%m/%d") if task.due_date else "未設定" }}</td>
+          <td><span class="badge badge-{{ task.priority.value }}">{{ task.priority.value }}</span></td>
+          <td><span class="badge badge-{{ task.status.value }}">{{ task.status.value }}</span></td>
+          <td style="display:flex;gap:4px;">
+            {% if task.due_date and not task.calendar_event_id %}
+            <form method="post" action="/tasks/{{ task.id }}/calendar">
+              <button type="submit" class="btn btn-ghost btn-sm">&#128197; Cal追加</button>
+            </form>
+            {% elif task.calendar_event_id %}
+            <span style="font-size:.75rem;color:var(--success);">&#10003; Cal登録済</span>
+            {% endif %}
+            <form method="post" action="/tasks/{{ task.id }}/status">
+              <input type="hidden" name="status" value="done">
+              <button type="submit" class="btn btn-success btn-sm">完了</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

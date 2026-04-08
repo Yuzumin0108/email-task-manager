@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}メール一覧 - Email Task Manager{% endblock %}
+
+{% block content %}
+<h1 class="page-title">メール一覧</h1>
+
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<!-- Search -->
+<form method="get" action="/emails" class="search-bar">
+  <input type="text" name="query" value="{{ query }}" class="form-control" placeholder="Gmail検索クエリ（例: subject:会議 is:unread）">
+  <button type="submit" class="btn btn-primary">検索</button>
+</form>
+
+<div class="two-col">
+  <!-- Gmail threads -->
+  <div class="card">
+    <h2>Gmailスレッド</h2>
+    {% if gmail_threads %}
+      {% for t in gmail_threads %}
+      <div class="thread-item">
+        <div style="flex:1; min-width:0;">
+          <div class="thread-subject" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            {{ t.subject }}
+            {% if t.id in analyzed_ids %}<span class="badge badge-done" style="margin-left:6px;">分析済</span>{% endif %}
+          </div>
+          <div class="thread-meta">{{ t.sender[:40] }} &middot; {{ t.message_count }}件 &middot; {{ t.date[:16] }}</div>
+        </div>
+        <div class="thread-actions">
+          <form method="post" action="/emails/{{ t.id }}/analyze">
+            <button type="submit" class="btn btn-primary btn-sm">
+              {% if t.id in analyzed_ids %}再分析{% else %}AI分析{% endif %}
+            </button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:var(--gray-600);font-size:.9rem;">スレッドが見つかりません。</p>
+    {% endif %}
+  </div>
+
+  <!-- Analyzed threads -->
+  <div class="card">
+    <h2>分析済みスレッド</h2>
+    {% if analyzed_threads %}
+      {% for thread in analyzed_threads %}
+      <div class="thread-item">
+        <div style="flex:1; min-width:0;">
+          <div class="thread-subject" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ thread.subject or "(件名なし)" }}</div>
+          <div class="thread-meta">
+            {{ thread.tasks|length }}タスク
+            {% if thread.analyzed_at %} &middot; 分析: {{ thread.analyzed_at.strftime("%Y/%m/%d") }}{% endif %}
+          </div>
+        </div>
+        <div class="thread-actions">
+          <a href="/emails/{{ thread.id }}" class="btn btn-ghost btn-sm">詳細</a>
+          <form method="post" action="/emails/{{ thread.id }}/delete" onsubmit="return confirm('このスレッドの分析結果を削除しますか？')">
+            <button type="submit" class="btn btn-danger btn-sm">削除</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:var(--gray-600);font-size:.9rem;">分析済みスレッドはありません。</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

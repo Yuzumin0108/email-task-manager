@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}ダッシュボード - Email Task Manager{% endblock %}
+
+{% block content %}
+<h1 class="page-title">ダッシュボード</h1>
+
+<!-- Stats -->
+<div class="stats">
+  <div class="stat-card">
+    <div class="number">{{ todo_count }}</div>
+    <div class="label">未着手タスク</div>
+  </div>
+  <div class="stat-card">
+    <div class="number">{{ in_progress_count }}</div>
+    <div class="label">進行中タスク</div>
+  </div>
+  <div class="stat-card">
+    <div class="number">{{ done_count }}</div>
+    <div class="label">完了タスク</div>
+  </div>
+  <div class="stat-card">
+    <div class="number">{{ threads|length }}</div>
+    <div class="label">分析済みスレッド</div>
+  </div>
+</div>
+
+<div class="two-col">
+  <!-- Recent analyzed threads -->
+  <div class="card">
+    <h2>最近分析したメールスレッド</h2>
+    {% if threads %}
+      {% for thread in threads %}
+      <div class="thread-item">
+        <div>
+          <div class="thread-subject">
+            <a href="/emails/{{ thread.id }}" style="text-decoration:none; color:inherit;">{{ thread.subject or "(件名なし)" }}</a>
+          </div>
+          <div class="thread-meta">
+            {{ thread.message_count }}件のメッセージ
+            {% if thread.last_message_date %} &middot; {{ thread.last_message_date.strftime("%Y/%m/%d") }}{% endif %}
+          </div>
+        </div>
+        <a href="/emails/{{ thread.id }}" class="btn btn-ghost btn-sm">詳細</a>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:var(--gray-600);font-size:.9rem;">まだ分析済みのスレッドはありません。<a href="/emails">メール一覧</a>から分析してください。</p>
+    {% endif %}
+    <div style="margin-top:1rem;">
+      <a href="/emails" class="btn btn-ghost btn-sm">メール一覧へ →</a>
+    </div>
+  </div>
+
+  <!-- Active tasks -->
+  <div class="card">
+    <h2>未完了タスク</h2>
+    {% if tasks %}
+      {% for task in tasks %}
+      <div class="thread-item">
+        <div>
+          <div class="thread-subject">{{ task.title }}</div>
+          <div class="thread-meta">
+            <span class="badge badge-{{ task.priority.value }}">{{ task.priority.value }}</span>
+            {% if task.assignee %} &middot; {{ task.assignee }}{% endif %}
+            {% if task.due_date %} &middot; {{ task.due_date.strftime("%Y/%m/%d") }}{% endif %}
+          </div>
+        </div>
+        <form method="post" action="/tasks/{{ task.id }}/status">
+          <input type="hidden" name="status" value="done">
+          <button type="submit" class="btn btn-success btn-sm">完了</button>
+        </form>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:var(--gray-600);font-size:.9rem;">未完了タスクはありません。</p>
+    {% endif %}
+    <div style="margin-top:1rem;">
+      <a href="/tasks" class="btn btn-ghost btn-sm">タスク一覧へ →</a>
+    </div>
+  </div>
+</div>
+
+<!-- Upcoming calendar events -->
+<div class="card">
+  <h2>今後30日のカレンダーイベント</h2>
+  {% if calendar_events %}
+  <ul class="event-list">
+    {% for event in calendar_events %}
+    <li class="event-item">
+      <div class="event-date">{{ (event.start or "")[:10] }}</div>
+      <div>
+        <div class="event-title">{{ event.title }}</div>
+        {% if event.description %}<div class="event-desc">{{ event.description[:80] }}</div>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p style="color:var(--gray-600);font-size:.9rem;">カレンダーイベントはありません。<a href="/auth">Google認証</a>が必要な場合があります。</p>
+  {% endif %}
+</div>
+{% endblock %}

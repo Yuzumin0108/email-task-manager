@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Email Task Manager{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <nav>
+    <a href="/" class="brand">&#9993; Email Task Manager</a>
+    <a href="/" {% if request.url.path == "/" %}class="active"{% endif %}>ダッシュボード</a>
+    <a href="/emails" {% if request.url.path.startswith("/emails") %}class="active"{% endif %}>メール</a>
+    <a href="/tasks" {% if request.url.path.startswith("/tasks") %}class="active"{% endif %}>タスク</a>
+    <a href="/calendar" {% if request.url.path.startswith("/calendar") %}class="active"{% endif %}>カレンダー</a>
+  </nav>
+
+  <div class="container">
+    {% block content %}{% endblock %}
+  </div>
+</body>
+</html>

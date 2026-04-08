@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}タスク管理 - Email Task Manager{% endblock %}
+
+{% block content %}
+<h1 class="page-title">タスク管理</h1>
+
+<!-- Filter tabs -->
+<div style="display:flex; gap:8px; margin-bottom:1.5rem;">
+  <a href="/tasks" class="btn {% if not current_status %}btn-primary{% else %}btn-ghost{% endif %} btn-sm">すべて</a>
+  <a href="/tasks?status=todo" class="btn {% if current_status == 'todo' %}btn-primary{% else %}btn-ghost{% endif %} btn-sm">未着手</a>
+  <a href="/tasks?status=in_progress" class="btn {% if current_status == 'in_progress' %}btn-primary{% else %}btn-ghost{% endif %} btn-sm">進行中</a>
+  <a href="/tasks?status=done" class="btn {% if current_status == 'done' %}btn-primary{% else %}btn-ghost{% endif %} btn-sm">完了</a>
+</div>
+
+<div class="two-col">
+  <!-- Task list -->
+  <div style="grid-column: 1 / -1;">
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>タスク</th>
+              <th>担当者</th>
+              <th>期限</th>
+              <th>優先度</th>
+              <th>ステータス</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for task in tasks %}
+            <tr>
+              <td>
+                <div style="font-weight:500;">{{ task.title }}</div>
+                {% if task.description %}<div style="font-size:.8rem;color:var(--gray-600);">{{ task.description[:60] }}</div>{% endif %}
+                {% if task.thread %}<div style="font-size:.78rem;color:var(--primary);">&#128140; {{ task.thread.subject[:40] }}</div>{% endif %}
+              </td>
+              <td>{{ task.assignee or "未設定" }}</td>
+              <td>
+                {% if task.due_date %}
+                  {% set today = now() if now is defined else none %}
+                  <span {% if task.due_date < today and task.status.value != 'done' %}style="color:var(--danger);font-weight:600;"{% endif %}>
+                    {{ task.due_date.strftime("%Y/%m/%d") }}
+                  </span>
+                {% else %}
+                  未設定
+                {% endif %}
+              </td>
+              <td><span class="badge badge-{{ task.priority.value }}">{{ task.priority.value }}</span></td>
+              <td>
+                <form method="post" action="/tasks/{{ task.id }}/status" style="display:inline;">
+                  <select name="status" onchange="this.form.submit()" class="form-control" style="width:auto;padding:3px 6px;font-size:.8rem;">
+                    {% for s in TaskStatus %}
+                    <option value="{{ s.value }}" {% if task.status == s %}selected{% endif %}>{{ s.value }}</option>
+                    {% endfor %}
+                  </select>
+                </form>
+              </td>
+              <td>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                  {% if task.due_date and not task.calendar_event_id %}
+                  <form method="post" action="/tasks/{{ task.id }}/calendar">
+                    <button type="submit" class="btn btn-ghost btn-sm">&#128197;</button>
+                  </form>
+                  {% elif task.calendar_event_id %}
+                  <span style="font-size:.75rem;color:var(--success);">&#10003; Cal</span>
+                  {% endif %}
+                  <form method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('削除しますか？')">
+                    <button type="submit" class="btn btn-danger btn-sm">削除</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" style="text-align:center;color:var(--gray-600);padding:2rem;">タスクはありません</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Create task form -->
+<div class="card" style="margin-top:1.5rem;">
+  <h2>新規タスク作成</h2>
+  <form method="post" action="/tasks/create">
+    <div class="form-row">
+      <div class="form-group">
+        <label>タスク名 *</label>
+        <input type="text" name="title" class="form-control" required placeholder="タスクの内容">
+      </div>
+      <div class="form-group">
+        <label>担当者</label>
+        <input type="text" name="assignee" class="form-control" placeholder="名前またはメールアドレス">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>説明</label>
+      <input type="text" name="description" class="form-control" placeholder="詳細（任意）">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>期限</label>
+        <input type="date" name="due_date" class="form-control">
+      </div>
+      <div class="form-group">
+        <label>優先度</label>
+        <select name="priority" class="form-control">
+          <option value="medium">medium（中）</option>
+          <option value="high">high（高）</option>
+          <option value="low">low（低）</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+      <input type="checkbox" name="add_to_calendar" value="1" id="add_cal">
+      <label for="add_cal" style="margin:0;font-weight:normal;">Googleカレンダーにも追加する</label>
+    </div>
+    <button type="submit" class="btn btn-primary">タスク作成</button>
+  </form>
+</div>
+{% endblock %}
