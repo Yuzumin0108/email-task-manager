@@ -1,71 +1,98 @@
 {% extends "base.html" %}
-{% block title %}メール一覧 - Email Task Manager{% endblock %}
+{% block title %}メール読み込み - Email Task Manager{% endblock %}
 
 {% block content %}
-<h1 class="page-title">メール一覧</h1>
+<h1 class="page-title">メール読み込み</h1>
 
-{% if error %}
-<div class="alert alert-error">{{ error }}</div>
-{% endif %}
-
-<!-- Search -->
-<form method="get" action="/emails" class="search-bar">
-  <input type="text" name="query" value="{{ query }}" class="form-control" placeholder="Gmail検索クエリ（例: subject:会議 is:unread）">
-  <button type="submit" class="btn btn-primary">検索</button>
-</form>
+<!-- 使い方案内 -->
+<div class="alert alert-info" style="margin-bottom:1.5rem;">
+  <strong>使い方:</strong>
+  Outlookでメールを右クリック →「名前を付けて保存」→ <strong>.eml または .msg</strong> 形式で保存
+  → 下の「ファイルをアップロード」か、以下のフォルダに直接置く:<br>
+  <code style="background:#dbeafe;padding:2px 6px;border-radius:4px;">{{ input_dir }}</code>
+</div>
 
 <div class="two-col">
-  <!-- Gmail threads -->
+  <!-- アップロードフォーム -->
   <div class="card">
-    <h2>Gmailスレッド</h2>
-    {% if gmail_threads %}
-      {% for t in gmail_threads %}
+    <h2>ファイルをアップロード</h2>
+    <form method="post" action="/emails/upload" enctype="multipart/form-data">
+      <div class="form-group">
+        <label>メールファイル (.eml / .msg)</label>
+        <input type="file" name="files" multiple accept=".eml,.msg" class="form-control">
+      </div>
+      <button type="submit" class="btn btn-primary">アップロード</button>
+    </form>
+    <div style="margin-top:1rem;font-size:.85rem;color:var(--gray-600);">
+      <strong>Outlookでの保存方法:</strong><br>
+      メールを開く → ファイル → 名前を付けて保存<br>
+      ファイルの種類:「Outlookメッセージ形式 - Unicode (.msg)」<br>
+      または「テキストのみ (.txt)」ではなく <strong>.msg か .eml</strong> を選ぶ
+    </div>
+  </div>
+
+  <!-- 読み込み済みファイル一覧 -->
+  <div class="card">
+    <h2>保存フォルダ内のメールファイル ({{ email_files|length }}件)</h2>
+    {% if email_files %}
+      {% for f in email_files %}
       <div class="thread-item">
-        <div style="flex:1; min-width:0;">
+        <div style="flex:1;min-width:0;">
           <div class="thread-subject" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-            {{ t.subject }}
-            {% if t.id in analyzed_ids %}<span class="badge badge-done" style="margin-left:6px;">分析済</span>{% endif %}
+            {{ f.filename }}
+            {% if f.filepath in analyzed_paths %}<span class="badge badge-done" style="margin-left:6px;">分析済</span>{% endif %}
           </div>
-          <div class="thread-meta">{{ t.sender[:40] }} &middot; {{ t.message_count }}件 &middot; {{ t.date[:16] }}</div>
+          <div class="thread-meta">
+            <span class="badge badge-new">{{ f.ext }}</span>
+            {{ f.size_kb }} KB &middot; {{ f.modified.strftime("%Y/%m/%d %H:%M") }}
+          </div>
         </div>
         <div class="thread-actions">
-          <form method="post" action="/emails/{{ t.id }}/analyze">
+          <form method="post" action="/emails/analyze">
+            <input type="hidden" name="filepath" value="{{ f.filepath }}">
             <button type="submit" class="btn btn-primary btn-sm">
-              {% if t.id in analyzed_ids %}再分析{% else %}AI分析{% endif %}
+              {% if f.filepath in analyzed_paths %}再分析{% else %}AI分析{% endif %}
             </button>
           </form>
         </div>
       </div>
       {% endfor %}
     {% else %}
-      <p style="color:var(--gray-600);font-size:.9rem;">スレッドが見つかりません。</p>
+      <p style="color:var(--gray-600);font-size:.9rem;">
+        メールファイルがまだありません。<br>
+        上のフォームからアップロードするか、<br>
+        <code>{{ input_dir }}</code> フォルダに .eml/.msg ファイルを置いてください。
+      </p>
     {% endif %}
   </div>
+</div>
 
-  <!-- Analyzed threads -->
-  <div class="card">
-    <h2>分析済みスレッド</h2>
-    {% if analyzed_threads %}
-      {% for thread in analyzed_threads %}
-      <div class="thread-item">
-        <div style="flex:1; min-width:0;">
-          <div class="thread-subject" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ thread.subject or "(件名なし)" }}</div>
-          <div class="thread-meta">
-            {{ thread.tasks|length }}タスク
-            {% if thread.analyzed_at %} &middot; 分析: {{ thread.analyzed_at.strftime("%Y/%m/%d") }}{% endif %}
-          </div>
+<!-- 分析済みメール一覧 -->
+<div class="card" style="margin-top:1rem;">
+  <h2>分析済みメール ({{ analyzed_threads|length }}件)</h2>
+  {% if analyzed_threads %}
+    {% for thread in analyzed_threads %}
+    <div class="thread-item">
+      <div style="flex:1;min-width:0;">
+        <div class="thread-subject" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+          {{ thread.subject or "(件名なし)" }}
         </div>
-        <div class="thread-actions">
-          <a href="/emails/{{ thread.id }}" class="btn btn-ghost btn-sm">詳細</a>
-          <form method="post" action="/emails/{{ thread.id }}/delete" onsubmit="return confirm('このスレッドの分析結果を削除しますか？')">
-            <button type="submit" class="btn btn-danger btn-sm">削除</button>
-          </form>
+        <div class="thread-meta">
+          タスク {{ thread.tasks|length }}件
+          {% if thread.analyzed_at %} &middot; 分析: {{ thread.analyzed_at.strftime("%Y/%m/%d %H:%M") }}{% endif %}
         </div>
       </div>
-      {% endfor %}
-    {% else %}
-      <p style="color:var(--gray-600);font-size:.9rem;">分析済みスレッドはありません。</p>
-    {% endif %}
-  </div>
+      <div class="thread-actions">
+        <a href="/emails/{{ thread.id }}" class="btn btn-ghost btn-sm">詳細</a>
+        <form method="post" action="/emails/{{ thread.id }}/delete"
+              onsubmit="return confirm('この分析結果を削除しますか？')">
+          <button type="submit" class="btn btn-danger btn-sm">削除</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <p style="color:var(--gray-600);font-size:.9rem;">まだ分析したメールはありません。</p>
+  {% endif %}
 </div>
 {% endblock %}

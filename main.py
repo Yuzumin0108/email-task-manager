@@ -1,9 +1,11 @@
 import json
 import os
+import shutil
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Depends, HTTPException, Request, Form
+from fastapi import FastAPI, Depends, HTTPException, Request, Form, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -14,17 +16,20 @@ from models import (
     EmailThread, Task, TaskStatus, TaskPriority,
     get_db, create_tables
 )
-from gmail_client import get_gmail_service, list_threads, fetch_thread
+from email_loader import (
+    list_email_files, load_email_file, ensure_input_dir, EMAILS_INPUT_DIR
+)
 from analyzer import analyze_email_thread
 from gcal_client import create_task_event, list_upcoming_events, delete_event
 
 load_dotenv()
 
-app = FastAPI(title="Email Task Manager", version="1.0.0")
+app = FastAPI(title="Email Task Manager", version="2.0.0")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
 create_tables()
+ensure_input_dir()
 
 
 # ─── Helper ───────────────────────────────────────────────────────────────────
@@ -47,7 +52,6 @@ async def dashboard(request: Request, db: Session = Depends(get_db)):
     threads = db.query(EmailThread).order_by(EmailThread.updated_at.desc()).limit(10).all()
     tasks = db.query(Task).filter(Task.status != TaskStatus.DONE).order_by(Task.due_date).all()
 
-    # Upcoming calendar events
     calendar_events = []
     try:
         calendar_events = list_upcoming_events(days=30)
@@ -69,77 +73,86 @@ async def dashboard(request: Request, db: Session = Depends(get_db)):
     })
 
 
-# ─── Email Threads ─────────────────────────────────────────────────────────────
+# ─── Email Files ──────────────────────────────────────────────────────────────
 
 @app.get("/emails", response_class=HTMLResponse)
-async def email_list(
-    request: Request,
-    query: str = "",
-    max_results: int = 20,
-    db: Session = Depends(get_db),
-):
-    """Show Gmail thread list and already-analyzed threads."""
-    gmail_threads = []
-    error = None
-    try:
-        service = get_gmail_service()
-        gmail_threads = list_threads(service, max_results=max_results, query=query)
-    except FileNotFoundError:
-        error = "Google認証情報が見つかりません。credentials/credentials.json を設置し、/auth にアクセスしてください。"
-    except Exception as e:
-        error = f"Gmailへの接続に失敗しました: {str(e)}"
-
+async def email_list(request: Request, db: Session = Depends(get_db)):
+    """Show local email files and already-analyzed threads."""
+    email_files = list_email_files()
     analyzed_threads = db.query(EmailThread).order_by(EmailThread.updated_at.desc()).all()
-    analyzed_ids = {t.gmail_thread_id for t in analyzed_threads}
+    # Map filepath → thread for "already analyzed" check
+    analyzed_paths = {t.gmail_thread_id: t for t in analyzed_threads}
 
     return templates.TemplateResponse("emails.html", {
         "request": request,
-        "gmail_threads": gmail_threads,
+        "email_files": email_files,
         "analyzed_threads": analyzed_threads,
-        "analyzed_ids": analyzed_ids,
-        "query": query,
-        "error": error,
+        "analyzed_paths": analyzed_paths,
+        "input_dir": os.path.abspath(EMAILS_INPUT_DIR),
     })
 
 
-@app.post("/emails/{thread_id}/analyze")
-async def analyze_thread(thread_id: str, db: Session = Depends(get_db)):
-    """Fetch a Gmail thread and analyze it with Claude AI."""
+@app.post("/emails/upload")
+async def upload_email(
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+):
+    """Upload .eml or .msg files directly from the browser."""
+    ensure_input_dir()
+    saved = []
+    errors = []
+    for f in files:
+        ext = Path(f.filename).suffix.lower()
+        if ext not in (".eml", ".msg"):
+            errors.append(f"{f.filename}: .eml または .msg ファイルのみ対応しています")
+            continue
+        dest = Path(EMAILS_INPUT_DIR) / f.filename
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(f.file, out)
+        saved.append(f.filename)
+    return RedirectResponse(url="/emails", status_code=303)
+
+
+@app.post("/emails/analyze")
+async def analyze_email(
+    filepath: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    """Load a local email file and analyze it with Claude AI."""
     # Check if already analyzed
     existing = db.query(EmailThread).filter(
-        EmailThread.gmail_thread_id == thread_id
+        EmailThread.gmail_thread_id == filepath
     ).first()
 
     try:
-        service = get_gmail_service()
-        thread_data = fetch_thread(service, thread_id)
+        email_data = load_email_file(filepath)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Gmailの取得に失敗: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"メールファイルの読み込みに失敗: {str(e)}")
 
     try:
         analysis = analyze_email_thread(
-            thread_data["raw_content"],
-            thread_data["subject"],
+            email_data["raw_content"],
+            email_data["subject"],
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"AI分析に失敗: {str(e)}")
 
-    # Save or update thread
+    # Save or update thread record
     if existing:
         record = existing
     else:
-        record = EmailThread(gmail_thread_id=thread_id)
+        record = EmailThread(gmail_thread_id=filepath)
         db.add(record)
 
-    record.subject = thread_data["subject"]
-    record.participants = json.dumps(thread_data["participants"], ensure_ascii=False)
-    record.message_count = thread_data["message_count"]
-    record.last_message_date = thread_data["last_message_date"]
+    record.subject = email_data["subject"]
+    record.participants = json.dumps(email_data["participants"], ensure_ascii=False)
+    record.message_count = 1
+    record.last_message_date = email_data.get("date")
     record.summary = analysis.get("summary", "")
     record.agenda = analysis.get("agenda", "")
     record.conclusions = analysis.get("conclusions", "")
     record.next_steps = json.dumps(analysis.get("next_steps", []), ensure_ascii=False)
-    record.raw_content = thread_data["raw_content"]
+    record.raw_content = email_data["raw_content"]
     record.analyzed_at = datetime.utcnow()
 
     db.commit()
@@ -159,7 +172,7 @@ async def analyze_thread(thread_id: str, db: Session = Depends(get_db)):
         task = Task(
             thread_id=record.id,
             title=task_title[:200],
-            description=f"スレッド「{record.subject}」より抽出",
+            description=f"メール「{record.subject}」より抽出",
             assignee=step.get("assignee"),
             due_date=due,
             status=TaskStatus.TODO,
@@ -179,7 +192,7 @@ async def thread_detail(
 ):
     thread = db.query(EmailThread).filter(EmailThread.id == thread_db_id).first()
     if not thread:
-        raise HTTPException(status_code=404, detail="スレッドが見つかりません")
+        raise HTTPException(status_code=404, detail="メールが見つかりません")
 
     next_steps = []
     try:
@@ -261,7 +274,6 @@ async def create_task(
     db.commit()
     db.refresh(task)
 
-    # Optionally add to Google Calendar
     if add_to_calendar and due:
         try:
             event = create_task_event(
@@ -341,7 +353,7 @@ async def calendar_view(request: Request, days: int = 30):
     try:
         events = list_upcoming_events(days=days)
     except FileNotFoundError:
-        error = "Google認証情報が設定されていません。"
+        error = "Google認証情報が設定されていません。カレンダー機能を使わない場合は無視してください。"
     except Exception as e:
         error = f"カレンダーの取得に失敗しました: {str(e)}"
 
@@ -351,19 +363,6 @@ async def calendar_view(request: Request, days: int = 30):
         "days": days,
         "error": error,
     })
-
-
-# ─── Auth ─────────────────────────────────────────────────────────────────────
-
-@app.get("/auth")
-async def auth_redirect():
-    """Trigger Google OAuth flow (run locally)."""
-    try:
-        from gmail_client import get_google_credentials
-        get_google_credentials()
-        return {"message": "Google認証が完了しました。アプリケーションを使用できます。"}
-    except Exception as e:
-        return {"error": str(e)}
 
 
 if __name__ == "__main__":
